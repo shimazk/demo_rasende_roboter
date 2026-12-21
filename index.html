@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>すべりロボ対戦</title>
+<meta name="claude:search" content="タブレットを挟んで向かい合う2人用のパズル対戦ゲーム。壁に当たるまで滑るロボットを目標まで運ぶ最少手数を競う。">
+<style>
+:root{box-sizing:border-box;color-scheme:light;--bg:#dfe6e4;--floor:#f7faf9;--ink:#18302f;--line:#c3d0cd;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#132221;--floor:#1d3130;--ink:#e7f1ef;--line:#365250}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#132221;--floor:#1d3130;--ink:#e7f1ef;--line:#365250}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:space-between;touch-action:manipulation;user-select:none}
+.panel{width:100%;max-width:640px;height:160px;padding:6px 10px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:8px;flex:none}
+.top{transform:rotate(180deg)}
+.msg{font-size:16px;line-height:1.4}
+.row{display:flex;gap:8px;justify-content:center;align-items:center}
+button{font:inherit;font-size:17px;min-width:52px;min-height:46px;padding:0 14px;border:2px solid var(--ink);border-radius:8px;background:var(--floor);color:var(--ink)}
+button:disabled{opacity:.3}
+b.n{font-size:28px;min-width:48px}
+svg{width:min(100vw,calc(100vh - 340px));min-width:300px;aspect-ratio:1;flex:none}
+</style>
+</head>
+<body>
+<div class="panel top" id="p1"></div>
+<svg id="board" viewBox="-.1 -.1 16.2 16.2" aria-label="盤面"></svg>
+<div class="panel" id="p0"></div>
+<script>
+const COL=['#007f86','#e06a00','#7a48c4','#d23c7c'],CN=['青緑','橙','紫','桃'],SH=['▲','●','■','★'];
+const START=[[5,1],[14,5],[1,11],[9,14]];
+const T=[[2,1,'NW'],[6,2,'SE'],[11,1,'NE'],[13,3,'SW'],[4,4,'NE'],[9,4,'SW'],[1,6,'SE'],[6,6,'NW'],[12,6,'SE'],[3,9,'SW'],[10,9,'NE'],[14,8,'NW'],[2,13,'NE'],[7,12,'SE'],[11,13,'NW'],[13,11,'SE']]
+.map(([x,y,c],i)=>({x,y,c,color:i%4,shape:(i+(i>>2))%4}));
+// H: そのマスの上辺の壁 / V: 左辺の壁
+const H=new Set(['0,4','0,11','15,5','15,10','8,8','7,8']),V=new Set(['5,0','9,0','4,15','11,15','8,7','8,8']);
+for(const t of T){H.add(t.x+','+(t.c[0]=='N'?t.y:t.y+1));V.add((t.c[1]=='W'?t.x:t.x+1)+','+t.y)}
+const $=id=>document.getElementById(id);
+let S;
+const copy=a=>a.map(p=>[...p]);
+function newGame(){
+  const deck=[...T.keys()].sort(()=>Math.random()-.5);
+  clearInterval(S&&S.timer);
+  S={bots:copy(START),deck,score:[0,0],winner:null};
+  nextRound('');
+}
+function nextRound(note){
+  clearInterval(S.timer);
+  const end=S.score.findIndex(s=>s>=8);
+  if(end>=0||!S.deck.length){S.phase='over';S.winner=end>=0?end:S.score[0]==S.score[1]?null:+(S.score[1]>S.score[0]);return draw()}
+  Object.assign(S,{phase:'bid',target:S.deck.shift(),bid:[5,5],said:[null,null],order:[],left:null,sel:null,base:copy(S.bots),hist:[],note,timer:null});
+  draw();
+}
+function declare(p){
+  S.said[p]=S.bid[p];
+  S.order=S.order.filter(q=>q!=p).concat(p);
+  if(!S.timer){S.left=60;S.timer=setInterval(()=>{if(--S.left<=0)startShow();else draw()},1000)}
+  draw();
+}
+function startShow(){
+  clearInterval(S.timer);
+  S.order.sort((a,b)=>S.said[a]-S.said[b]); // 同数なら先に宣言した人
+  S.phase='show';S.note='';draw();
+}
+function fail(){
+  S.bots=copy(S.base);S.hist=[];S.sel=null;
+  S.order.shift();
+  if(S.order.length){S.note='失敗。交代します。';draw()}
+  else{S.deck.push(S.target);nextRound('成功者なし。目標は山に戻りました。')}
+}
+function slide(i,dx,dy){
+  let [x,y]=S.bots[i];
+  for(;;){
+    const nx=x+dx,ny=y+dy;
+    if(nx<0||ny<0||nx>15||ny>15)break;
+    if(dx&&V.has(Math.max(x,nx)+','+y))break;
+    if(dy&&H.has(x+','+Math.max(y,ny)))break;
+    if(S.bots.some(b=>b[0]==nx&&b[1]==ny))break;
+    x=nx;y=ny;
+  }
+  return [x,y];
+}
+const moves=i=>[[1,0],[-1,0],[0,1],[0,-1]].map(d=>slide(i,...d)).filter(p=>p+''!=S.bots[i]+'');
+function move(i,to){
+  S.hist.push(copy(S.bots));S.bots[i]=to;
+  const t=T[S.target],p=S.order[0];
+  if(i==t.color&&to[0]==t.x&&to[1]==t.y){S.score[p]++;return nextRound(`プレイヤー${p+1}が${S.hist.length}手で成功！`)}
+  if(S.hist.length>=S.said[p])return fail();
+  draw();
+}
+$('board').addEventListener('click',e=>{
+  if(S.phase!='show')return;
+  const m=$('board').getScreenCTM().inverse(),q=new DOMPoint(e.clientX,e.clientY).matrixTransform(m);
+  const x=Math.floor(q.x),y=Math.floor(q.y),hit=S.bots.findIndex(b=>b[0]==x&&b[1]==y);
+  if(hit>=0){S.sel=hit;return draw()}
+  if(S.sel!=null){const to=moves(S.sel).find(p=>p[0]==x&&p[1]==y);if(to)move(S.sel,to)}
+});
+function draw(){
+  let s='<rect width="16" height="16" fill="var(--floor)"/>';
+  for(let i=1;i<16;i++)s+=`<path d="M${i} 0V16M0 ${i}H16" stroke="var(--line)" stroke-width=".04"/>`;
+  const t=S.phase=='over'?null:T[S.target];
+  const text=(x,y,c,size,v)=>`<text x="${x}" y="${y}" fill="${c}" font-size="${size}" text-anchor="middle" dominant-baseline="central">${v}</text>`;
+  for(const u of T){
+    if(u===t)s+=`<rect x="${u.x}" y="${u.y}" width="1" height="1" fill="${COL[u.color]}"/>`;
+    s+=text(u.x+.5,u.y+.5,u===t?'#fff':COL[u.color],.8,SH[u.shape]);
+  }
+  let w='M0 0H16V16H0Z';
+  for(const k of H){const[x,y]=k.split(',');w+=`M${x} ${y}h1`}
+  for(const k of V){const[x,y]=k.split(',');w+=`M${x} ${y}v1`}
+  s+=`<path d="${w}" fill="none" stroke="var(--ink)" stroke-width=".17" stroke-linecap="round"/>`;
+  if(S.phase=='show'&&S.sel!=null)for(const[x,y]of moves(S.sel))s+=`<rect x="${x+.1}" y="${y+.1}" width=".8" height=".8" fill="${COL[S.sel]}" opacity=".4"/>`;
+  S.bots.forEach(([x,y],i)=>{
+    s+=`<circle cx="${x+.5}" cy="${y+.5}" r=".4" fill="${COL[i]}" stroke="${S.sel==i?'var(--ink)':'#fff'}" stroke-width="${S.sel==i?.16:.07}"/>`+text(x+.5,y+.5,'#fff',.38,CN[i][0]);
+  });
+  $('board').innerHTML=s;
+  [0,1].forEach(panel);
+}
+function panel(p){
+  const el=$('p'+p),me=`<strong>プレイヤー${p+1}</strong> 獲得 ${S.score[p]}枚`;
+  const btn=(a,label,off)=>`<button data-a="${a}" ${off?'disabled':''}>${label}</button>`;
+  let info='',row='';
+  if(S.phase=='over'){
+    info=S.winner==null?'引き分け':S.winner==p?'あなたの勝ち！':'相手の勝ち';
+    row=btn('new','もう一度遊ぶ');
+  }else{
+    const t=T[S.target];
+    const goal=`目標：<b style="color:${COL[t.color]}">${CN[t.color]}のロボットを${SH[t.shape]}へ</b>`;
+    if(S.phase=='bid'){
+      info=goal+`<br>${S.left==null?S.note||'最少手数を宣言してください':'残り'+S.left+'秒'}　自分：${S.said[p]??'−'}　相手：${S.said[1-p]??'−'}`;
+      row=btn('dec','−',S.bid[p]<=1)+`<b class="n">${S.bid[p]}</b>`+btn('inc','＋')+btn('say','手で宣言')+(S.timer?btn('end','締め切る'):btn('pass','目標を替える'));
+    }else{
+      const a=S.order[0];
+      info=goal+'<br>'+(a==p?`${S.note} あなたの番：${S.hist.length} / ${S.said[p]}手。ロボット→移動先をタップ`:`相手が実演中（${S.hist.length} / ${S.said[a]}手）`);
+      if(a==p)row=btn('undo','1手戻す',!S.hist.length)+btn('fail','あきらめる');
+    }
+  }
+  el.innerHTML=`<div class="msg">${me}<br>${info}</div><div class="row">${row}</div>`;
+}
+// タイマー再描画でタップが消えないよう pointerdown で受ける
+[0,1].forEach(p=>$('p'+p).addEventListener('pointerdown',e=>{
+  const a=e.target.closest('button:not(:disabled)')?.dataset.a;
+  if(!a)return;
+  e.preventDefault();
+  if(a=='new')return newGame();
+  if(a=='dec')S.bid[p]--;
+  if(a=='inc')S.bid[p]++;
+  if(a=='say')return declare(p);
+  if(a=='end')return startShow();
+  if(a=='pass'){S.deck.push(S.target);return nextRound('目標を替えました')}
+  if(a=='undo'){S.bots=S.hist.pop();S.sel=null}
+  if(a=='fail')return fail();
+  draw();
+}));
+newGame();
+</script>
+</body>
+</html>
