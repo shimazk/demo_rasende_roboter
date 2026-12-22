@@ -93,6 +93,9 @@ function makeBoard(){
 }
 // 更新を示すアイコン
 const RELOAD='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5M20 3.5v5h-5"/></svg>';
+// 盤面のマーク ▲●■★（iPad で文字の位置がずれるため図形で描く。原点がマスの中心）
+const MARK=['M0-.29L.29 .23H-.29Z','M-.3 0a.3 .3 0 1 0 .6 0a.3 .3 0 1 0-.6 0Z','M-.27-.27H.27V.27H-.27Z',
+  'M0-.35L.082-.113L.333-.108L.133 .043L.206 .283L0 .14L-.206 .283L-.133 .043L-.333-.108L-.082-.113Z'];
 const $=id=>document.getElementById(id);
 let S;
 const copy=a=>a.map(p=>[...p]);
@@ -195,10 +198,11 @@ function draw(){
   const r=S.ans;
   const t=r?T[r.target]:S.phase=='over'?null:T[S.target];
   const states=r&&replay(r.bots,r.path||[]),bots=r?states[r.step]:S.bots;
-  const text=(x,y,c,size,v)=>`<text x="${x}" y="${y}" fill="${c}" font-size="${size}" text-anchor="middle" dominant-baseline="central">${v}</text>`;
+  // iPad でずれないよう、大きい文字を縮小して描き dy で上下中央に合わせる
+  const text=(x,y,c,size,v)=>`<text transform="translate(${x} ${y}) scale(.01)" dy=".35em" fill="${c}" font-size="${size*100}" text-anchor="middle">${v}</text>`;
   for(const u of T){
     if(u===t)s+=`<rect x="${u.x}" y="${u.y}" width="1" height="1" fill="${COL[u.color]}"/>`;
-    s+=text(u.x+.5,u.y+.5,u===t?'#fff':COL[u.color],.8,SH[u.shape]);
+    s+=`<path d="${MARK[u.shape]}" transform="translate(${u.x+.5} ${u.y+.5})" fill="${u===t?'#fff':COL[u.color]}"/>`;
   }
   let w='M0 0H16V16H0Z';
   for(const k of H){const[x,y]=k.split(',');w+=`M${x} ${y}h1`}
