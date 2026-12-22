@@ -19,10 +19,11 @@ body{background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif;disp
 button{font:inherit;font-size:17px;min-width:52px;min-height:46px;padding:0 10px;border:2px solid var(--ink);border-radius:8px;background:var(--floor);color:var(--ink)}
 button{word-break:keep-all;line-height:1.25}
 button:disabled{opacity:.3}
+.ic{width:1.1em;height:1.1em;margin-left:3px;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 b.n{font-size:28px;min-width:48px}
 b.n small{font-size:14px;margin-left:1px}
 @media(max-width:480px){button{font-size:15px;min-width:44px;padding:0 6px}.row{gap:4px}b.n{min-width:30px}}
-svg{width:min(100vw,calc(100vh - 340px));min-width:300px;aspect-ratio:1;flex:none}
+#board{width:min(100vw,calc(100vh - 340px));min-width:300px;aspect-ratio:1;flex:none}
 @keyframes drain{to{stroke-dashoffset:100}}
 .gauge{fill:none;stroke-width:.3;stroke-dasharray:100 100;animation:drain 60s linear forwards}
 </style>
@@ -89,6 +90,8 @@ function makeBoard(){
     START.push([x,y]);
   }
 }
+// 更新を示すアイコン
+const RELOAD='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5M20 3.5v5h-5"/></svg>';
 const $=id=>document.getElementById(id);
 let S;
 const copy=a=>a.map(p=>[...p]);
@@ -214,7 +217,7 @@ function draw(){
 }
 function panel(p){
   const el=$('p'+p),me=`<strong>プレイヤー${p+1}</strong> 獲得 ${S.score[p]}枚`;
-  const btn=(a,label,off)=>`<button data-a="${a}" ${off?'disabled':''}>${label}</button>`;
+  const btn=(a,label,off,name)=>`<button data-a="${a}" ${off?'disabled':''} ${name?`aria-label="${name}"`:''}>${label}</button>`;
   let info='',row='';
   if(S.phase=='answer'){
     const r=S.ans,t=T[r.target],step=r.step;
@@ -235,7 +238,7 @@ function panel(p){
     const goal=`目標：<b style="color:${COL[t.color]}">${CN[t.color]}のロボットを${SH[t.shape]}へ</b>`;
     if(S.phase=='bid'){
       info=goal+`<br>${S.left==null?S.note||'最少手数を宣言してください':'残り'+S.left+'秒'}　自分：${S.said[p]??'−'}　相手：${S.said[1-p]??'−'}`;
-      row=btn('dec','−',S.bid[p]<=1)+`<b class="n">${S.bid[p]}<small>手</small></b>`+btn('inc','＋')+btn('say','宣言')+(S.timer?btn('end','締め切る'):btn('pass','目標<wbr>変更')+btn('board','盤面<wbr>変更'));
+      row=btn('dec','−',S.bid[p]<=1)+`<b class="n">${S.bid[p]}<small>手</small></b>`+btn('inc','＋')+btn('say','宣言')+(S.timer?btn('end','締め切る'):btn('pass','目標'+RELOAD,false,'目標変更')+btn('board','盤面'+RELOAD,false,'盤面変更'));
     }else{
       const a=S.order[0];
       info=goal+'<br>'+(a==p?`${S.note} あなたの番：${S.hist.length} / ${S.said[p]}手。ロボット→移動先をタップ`:`相手が実演中（${S.hist.length} / ${S.said[a]}手）`);
