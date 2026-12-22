@@ -42,14 +42,16 @@ const copy=a=>a.map(p=>[...p]);
 function newGame(){
   const deck=[...T.keys()].sort(()=>Math.random()-.5);
   clearInterval(S&&S.timer);
-  S={bots:copy(START),deck,score:[0,0],winner:null};
+  S={bots:copy(START),deck,score:[0,0],winner:null,log:[],rev:null};
   nextRound('');
 }
 function nextRound(note){
   clearInterval(S.timer);
+  if(S.log.length)S.log.at(-1).result=note;
   const end=S.score.findIndex(s=>s>=8);
   if(end>=0||!S.deck.length){S.phase='over';S.winner=end>=0?end:S.score[0]==S.score[1]?null:+(S.score[1]>S.score[0]);return draw()}
   Object.assign(S,{phase:'bid',target:S.deck.shift(),bid:[5,5],said:[null,null],order:[],left:null,sel:null,base:copy(S.bots),hist:[],note,timer:null});
+  S.log.push({target:S.target,bots:S.base});
   draw();
 }
 function declare(p){
@@ -82,6 +84,42 @@ function slide(i,dx,dy){
   return [x,y];
 }
 const moves=i=>[[1,0],[-1,0],[0,1],[0,-1]].map(d=>slide(i,...d)).filter(p=>p+''!=S.bots[i]+'');
+// 幅優先探索で最短手順 [[ロボット,x,y],…] を返す。上限内に見つからなければ null
+async function solve(start,t){
+  const c=t.color,goal=t.y*16+t.x,D=[-1,1,-16,16];
+  const wall=Array.from({length:256},(_,n)=>{const x=n%16,y=n>>4;return (x==0||V.has(x+','+y)?1:0)|(x==15||V.has(x+1+','+y)?2:0)|(y==0||H.has(x+','+y)?4:0)|(y==15||H.has(x+','+(y+1))?8:0)});
+  // 目標色以外の3台は入れ替えても同じ局面とみなす
+  const key=b=>{let[x,y,z]=b.filter((_,i)=>i!=c),w;if(x>y)w=x,x=y,y=w;if(y>z)w=y,y=z,z=w;if(x>y)w=x,x=y,y=w;return (b[c]<<24|x<<16|y<<8|z)>>>0};
+  const nodes=[{b:start.map(([x,y])=>y*16+x)}],seen=new Set([key(nodes[0].b)]);
+  for(let n=0;n<nodes.length;n++){
+    if(n%5000==4999)await new Promise(r=>setTimeout(r)); // 画面を固めない
+    const from=nodes[n];
+    for(let i=0;i<4;i++)for(let d=0;d<4;d++){
+      let q=from.b[i];
+      while(!(wall[q]>>d&1)){const r=q+D[d];if(from.b.includes(r))break;q=r}
+      if(q==from.b[i])continue;
+      const b=[...from.b];b[i]=q;
+      const node={b,from,m:[i,q%16,q>>4]};
+      if(i==c&&q==goal){const path=[];for(let v=node;v.from;v=v.from)path.unshift(v.m);return path}
+      const k=key(b);
+      if(!seen.has(k)){seen.add(k);nodes.push(node)}
+    }
+    if(nodes.length>2e6)break;
+  }
+  return null;
+}
+async function review(i){
+  const g=S,r=g.log[i];
+  g.rev={i,step:0};draw();
+  if(r.path===undefined&&!r.busy){
+    r.busy=true;
+    r.path=await solve(r.bots,T[r.target]);
+    if(S===g&&g.rev&&g.log[g.rev.i]===r)draw();
+  }
+}
+// 移動 [ロボット,x,y] を順に適用した各局面
+const replay=(bots,path)=>path.reduce((a,[i,x,y])=>{const b=copy(a.at(-1));b[i]=[x,y];return a.concat([b])},[bots]);
+const arrow=(a,b)=>b[0]>a[0]?'→':b[0]<a[0]?'←':b[1]>a[1]?'↓':'↑';
 function move(i,to){
   S.hist.push(copy(S.bots));S.bots[i]=to;
   const t=T[S.target],p=S.order[0];
@@ -99,7 +137,9 @@ $('board').addEventListener('click',e=>{
 function draw(){
   let s='<rect width="16" height="16" fill="var(--floor)"/>';
   for(let i=1;i<16;i++)s+=`<path d="M${i} 0V16M0 ${i}H16" stroke="var(--line)" stroke-width=".04"/>`;
-  const t=S.phase=='over'?null:T[S.target];
+  const r=S.rev&&S.log[S.rev.i];
+  const t=r?T[r.target]:S.phase=='over'?null:T[S.target];
+  const states=r&&replay(r.bots,r.path||[]),bots=r?states[S.rev.step]:S.bots;
   const text=(x,y,c,size,v)=>`<text x="${x}" y="${y}" fill="${c}" font-size="${size}" text-anchor="middle" dominant-baseline="central">${v}</text>`;
   for(const u of T){
     if(u===t)s+=`<rect x="${u.x}" y="${u.y}" width="1" height="1" fill="${COL[u.color]}"/>`;
@@ -110,7 +150,11 @@ function draw(){
   for(const k of V){const[x,y]=k.split(',');w+=`M${x} ${y}v1`}
   s+=`<path d="${w}" fill="none" stroke="var(--ink)" stroke-width=".17" stroke-linecap="round"/>`;
   if(S.phase=='show'&&S.sel!=null)for(const[x,y]of moves(S.sel))s+=`<rect x="${x+.1}" y="${y+.1}" width=".8" height=".8" fill="${COL[S.sel]}" opacity=".4"/>`;
-  S.bots.forEach(([x,y],i)=>{
+  if(r&&r.path)r.path.forEach(([i,x,y],k)=>{
+    const[a,b]=states[k][i],done=k<S.rev.step;
+    s+=`<path d="M${a+.5} ${b+.5}L${x+.5} ${y+.5}" stroke="${COL[i]}" stroke-width=".14" stroke-linecap="round" opacity="${done?.25:.85}"/>`+`<circle cx="${(a+x)/2+.5}" cy="${(b+y)/2+.5}" r=".27" fill="var(--floor)" stroke="${COL[i]}" stroke-width=".07"/>`+text((a+x)/2+.5,(b+y)/2+.5,'var(--ink)',.34,k+1);
+  });
+  bots.forEach(([x,y],i)=>{
     s+=`<circle cx="${x+.5}" cy="${y+.5}" r=".4" fill="${COL[i]}" stroke="${S.sel==i?'var(--ink)':'#fff'}" stroke-width="${S.sel==i?.16:.07}"/>`+text(x+.5,y+.5,'#fff',.38,CN[i][0]);
   });
   if(S.phase=='bid'&&S.left!=null)s=`<rect x="-.4" y="-.4" width="16.8" height="16.8" rx=".2" fill="none" stroke="var(--line)" stroke-width=".3"/><rect class="gauge" x="-.4" y="-.4" width="16.8" height="16.8" rx=".2" pathLength="100" stroke="${S.left<=10?'#d23c3c':'#007f86'}" style="animation-delay:${S.left-60}s"/>`+s;
@@ -121,9 +165,20 @@ function panel(p){
   const el=$('p'+p),me=`<strong>プレイヤー${p+1}</strong> 獲得 ${S.score[p]}枚`;
   const btn=(a,label,off)=>`<button data-a="${a}" ${off?'disabled':''}>${label}</button>`;
   let info='',row='';
+  if(S.rev){
+    const{i,step}=S.rev,r=S.log[i],t=T[r.target];
+    let route='最短手順を探しています…';
+    if(r.path===null)route='手順が長く、見つけられませんでした';
+    else if(r.path){
+      const states=replay(r.bots,r.path);
+      route=`最短${r.path.length}手：`+r.path.map(([j,x,y],k)=>{const v=`<span style="color:${COL[j]};white-space:nowrap${k==step-1?';text-decoration:underline':''}">${k+1}.${CN[j]}${arrow(states[k][j],[x,y])}</span>`;return v}).join(' ');
+    }
+    el.innerHTML=`<div class="msg">問${i+1}/${S.log.length}：<b style="color:${COL[t.color]}">${CN[t.color]}のロボットを${SH[t.shape]}へ</b>（${r.result}）<br>${route}</div><div class="row">`+btn('prevq','前の問',i==0)+btn('nextq','次の問',i==S.log.length-1)+btn('back','◀',!step)+btn('fwd','▶',!r.path||step==r.path.length)+btn('close','閉じる')+'</div>';
+    return;
+  }
   if(S.phase=='over'){
     info=S.winner==null?'引き分け':S.winner==p?'あなたの勝ち！':'相手の勝ち';
-    row=btn('new','もう一度遊ぶ');
+    row=btn('review','正解を見る')+btn('new','もう一度遊ぶ');
   }else{
     const t=T[S.target];
     const goal=`目標：<b style="color:${COL[t.color]}">${CN[t.color]}のロボットを${SH[t.shape]}へ</b>`;
@@ -144,6 +199,12 @@ function panel(p){
   if(!a)return;
   e.preventDefault();
   if(a=='new')return newGame();
+  if(a=='review')return review(0);
+  if(a=='prevq')return review(S.rev.i-1);
+  if(a=='nextq')return review(S.rev.i+1);
+  if(a=='back')S.rev.step--;
+  if(a=='fwd')S.rev.step++;
+  if(a=='close')S.rev=null;
   if(a=='dec')S.bid[p]--;
   if(a=='inc')S.bid[p]++;
   if(a=='say')return declare(p);
