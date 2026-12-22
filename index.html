@@ -15,10 +15,13 @@ body{background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif;disp
 .panel{width:100%;max-width:640px;height:160px;padding:6px 10px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:8px;flex:none}
 .top{transform:rotate(180deg)}
 .msg{font-size:16px;line-height:1.4}
-.row{display:flex;gap:8px;justify-content:center;align-items:center}
-button{font:inherit;font-size:17px;min-width:52px;min-height:46px;padding:0 14px;border:2px solid var(--ink);border-radius:8px;background:var(--floor);color:var(--ink)}
+.row{display:flex;gap:6px;justify-content:center;align-items:center}
+button{font:inherit;font-size:17px;min-width:52px;min-height:46px;padding:0 10px;border:2px solid var(--ink);border-radius:8px;background:var(--floor);color:var(--ink)}
+button{word-break:keep-all;line-height:1.25}
 button:disabled{opacity:.3}
 b.n{font-size:28px;min-width:48px}
+b.n small{font-size:14px;margin-left:1px}
+@media(max-width:480px){button{font-size:15px;min-width:44px;padding:0 6px}.row{gap:4px}b.n{min-width:30px}}
 svg{width:min(100vw,calc(100vh - 340px));min-width:300px;aspect-ratio:1;flex:none}
 @keyframes drain{to{stroke-dashoffset:100}}
 .gauge{fill:none;stroke-width:.3;stroke-dasharray:100 100;animation:drain 60s linear forwards}
@@ -30,17 +33,68 @@ svg{width:min(100vw,calc(100vh - 340px));min-width:300px;aspect-ratio:1;flex:non
 <div class="panel" id="p0"></div>
 <script>
 const COL=['#007f86','#e06a00','#7a48c4','#d23c7c'],CN=['青緑','橙','紫','桃'],SH=['▲','●','■','★'];
-const START=[[5,1],[14,5],[1,11],[9,14]];
-const T=[[2,1,'NW'],[6,2,'SE'],[11,1,'NE'],[13,3,'SW'],[4,4,'NE'],[9,4,'SW'],[1,6,'SE'],[6,6,'NW'],[12,6,'SE'],[3,9,'SW'],[10,9,'NE'],[14,8,'NW'],[2,13,'NE'],[7,12,'SE'],[11,13,'NW'],[13,11,'SE']]
-.map(([x,y,c],i)=>({x,y,c,color:i%4,shape:(i+(i>>2))%4}));
 // H: そのマスの上辺の壁 / V: 左辺の壁
-const H=new Set(['0,4','0,11','15,5','15,10','8,8','7,8']),V=new Set(['5,0','9,0','4,15','11,15','8,7','8,8']);
-for(const t of T){H.add(t.x+','+(t.c[0]=='N'?t.y:t.y+1));V.add((t.c[1]=='W'?t.x:t.x+1)+','+t.y)}
+let T,H,V,START;
+const rand=n=>Math.random()*n|0;
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+// 番号と色・形の対応を固定する（盤面を変えても山札がそのまま使える）
+const sortTargets=()=>T.sort((a,b)=>a.color-b.color||a.shape-b.shape);
+// ゲーム開始時の固定盤面
+function fixedBoard(){
+  START=[[5,1],[14,5],[1,11],[9,14]];
+  T=[[2,1,'NW'],[6,2,'SE'],[11,1,'NE'],[13,3,'SW'],[4,4,'NE'],[9,4,'SW'],[1,6,'SE'],[6,6,'NW'],[12,6,'SE'],[3,9,'SW'],[10,9,'NE'],[14,8,'NW'],[2,13,'NE'],[7,12,'SE'],[11,13,'NW'],[13,11,'SE']]
+    .map(([x,y,c],i)=>({x,y,c,color:i%4,shape:(i+(i>>2))%4}));
+  H=new Set(['0,4','0,11','15,5','15,10','8,8','7,8']);V=new Set(['5,0','9,0','4,15','11,15','8,7','8,8']);
+  for(const t of T){H.add(t.x+','+(t.c[0]=='N'?t.y:t.y+1));V.add((t.c[1]=='W'?t.x:t.x+1)+','+t.y)}
+  sortTargets();
+}
+// 盤面の自動生成。壁のかたまり同士は格子点を共有させない（閉じた部屋ができない）
+function makeBoard(){
+  for(;;){
+    // 中央の十字
+    H=new Set(['7,8','8,8']);V=new Set(['8,7','8,8']);T=[];
+    const used=new Set(['7,8','8,8','9,8','8,7','8,9']);
+    const place=(pts,add)=>{if(pts.some(p=>used.has(p+'')))return false;pts.forEach(p=>used.add(p+''));add();return true};
+    // 外周の壁: 各辺の半分ごとに1枚
+    for(const side of [0,1,2,3])for(const base of [0,8]){
+      for(;;){
+        const k=base+2+rand(5); // 2..6, 10..14
+        const far=side%2?15:0,edge=side%2?16:0,in1=side%2?15:1;
+        if(place(side<2?[[k,edge],[k,in1]]:[[edge,k],[in1,k]],()=>side<2?V.add(k+','+far):H.add(far+','+k)))break;
+      }
+    }
+    // 目標: 4分割の各区画にL字の壁を4つ（向きは4種類、色は4色を1つずつ）
+    let ok=true;
+    for(let q=0;q<4&&ok;q++){
+      const colors=shuffle([0,1,2,3]);
+      shuffle(['NW','NE','SW','SE']).forEach((c,n)=>{
+        for(let tries=0;tries<200;tries++){
+          const x=(q%2)*8+rand(8),y=(q>>1)*8+rand(8);
+          if(x<1||x>14||y<1||y>14)continue;
+          const wy=c[0]=='N'?y:y+1,wx=c[1]=='W'?x:x+1,color=colors[n];
+          if(place([[x,y],[x+1,y],[x,y+1],[x+1,y+1]],()=>{H.add(x+','+wy);V.add(wx+','+y);T.push({x,y,c,color,shape:(color+q)%4})}))return;
+        }
+        ok=false;
+      });
+    }
+    if(ok)break;
+  }
+  sortTargets();
+  // ロボットは目標マスと中央を避けて配置
+  START=[];
+  while(START.length<4){
+    const x=rand(16),y=rand(16);
+    if((x==7||x==8)&&(y==7||y==8))continue;
+    if([...T.map(t=>[t.x,t.y]),...START].some(p=>p[0]==x&&p[1]==y))continue;
+    START.push([x,y]);
+  }
+}
 const $=id=>document.getElementById(id);
 let S;
 const copy=a=>a.map(p=>[...p]);
 function newGame(){
-  const deck=[...T.keys()].sort(()=>Math.random()-.5);
+  fixedBoard();
+  const deck=shuffle([...T.keys()]);
   clearInterval(S&&S.timer);
   S={bots:copy(START),deck,score:[0,0],winner:null};
   nextRound('');
@@ -49,7 +103,7 @@ function nextRound(note){
   clearInterval(S.timer);
   const end=S.score.findIndex(s=>s>=8);
   if(end>=0||!S.deck.length){S.phase='over';S.winner=end>=0?end:S.score[0]==S.score[1]?null:+(S.score[1]>S.score[0]);return draw()}
-  Object.assign(S,{phase:'bid',target:S.deck.shift(),bid:[5,5],said:[null,null],order:[],left:null,sel:null,base:copy(S.bots),hist:[],note,timer:null,ans:null});
+  Object.assign(S,{phase:'bid',target:S.deck.shift(),bid:[1,1],said:[null,null],order:[],left:null,sel:null,base:copy(S.bots),hist:[],note,timer:null,ans:null});
   draw();
 }
 function declare(p){
@@ -181,7 +235,7 @@ function panel(p){
     const goal=`目標：<b style="color:${COL[t.color]}">${CN[t.color]}のロボットを${SH[t.shape]}へ</b>`;
     if(S.phase=='bid'){
       info=goal+`<br>${S.left==null?S.note||'最少手数を宣言してください':'残り'+S.left+'秒'}　自分：${S.said[p]??'−'}　相手：${S.said[1-p]??'−'}`;
-      row=btn('dec','−',S.bid[p]<=1)+`<b class="n">${S.bid[p]}</b>`+btn('inc','＋')+btn('say','手で宣言')+(S.timer?btn('end','締め切る'):btn('pass','目標を替える'));
+      row=btn('dec','−',S.bid[p]<=1)+`<b class="n">${S.bid[p]}<small>手</small></b>`+btn('inc','＋')+btn('say','宣言')+(S.timer?btn('end','締め切る'):btn('pass','目標<wbr>変更')+btn('board','盤面<wbr>変更'));
     }else{
       const a=S.order[0];
       info=goal+'<br>'+(a==p?`${S.note} あなたの番：${S.hist.length} / ${S.said[p]}手。ロボット→移動先をタップ`:`相手が実演中（${S.hist.length} / ${S.said[a]}手）`);
@@ -204,6 +258,7 @@ function panel(p){
   if(a=='say')return declare(p);
   if(a=='end')return startShow();
   if(a=='pass'){S.deck.push(S.target);return nextRound('目標を替えました')}
+  if(a=='board'){makeBoard();S.bots=copy(START);S.deck.unshift(S.target);return nextRound('盤面を変えました')}
   if(a=='undo'){S.bots=S.hist.pop();S.sel=null}
   if(a=='fail')return fail();
   draw();
