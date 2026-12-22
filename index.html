@@ -42,16 +42,14 @@ const copy=a=>a.map(p=>[...p]);
 function newGame(){
   const deck=[...T.keys()].sort(()=>Math.random()-.5);
   clearInterval(S&&S.timer);
-  S={bots:copy(START),deck,score:[0,0],winner:null,log:[],rev:null};
+  S={bots:copy(START),deck,score:[0,0],winner:null};
   nextRound('');
 }
 function nextRound(note){
   clearInterval(S.timer);
-  if(S.log.length)S.log.at(-1).result=note;
   const end=S.score.findIndex(s=>s>=8);
   if(end>=0||!S.deck.length){S.phase='over';S.winner=end>=0?end:S.score[0]==S.score[1]?null:+(S.score[1]>S.score[0]);return draw()}
-  Object.assign(S,{phase:'bid',target:S.deck.shift(),bid:[5,5],said:[null,null],order:[],left:null,sel:null,base:copy(S.bots),hist:[],note,timer:null});
-  S.log.push({target:S.target,bots:S.base});
+  Object.assign(S,{phase:'bid',target:S.deck.shift(),bid:[5,5],said:[null,null],order:[],left:null,sel:null,base:copy(S.bots),hist:[],note,timer:null,ans:null});
   draw();
 }
 function declare(p){
@@ -69,7 +67,7 @@ function fail(){
   S.bots=copy(S.base);S.hist=[];S.sel=null;
   S.order.shift();
   if(S.order.length){S.note='失敗。交代します。';draw()}
-  else{S.deck.push(S.target);nextRound('成功者なし。目標は山に戻りました。')}
+  else{S.deck.push(S.target);endRound('成功者なし。目標は山に戻ります')}
 }
 function slide(i,dx,dy){
   let [x,y]=S.bots[i];
@@ -108,14 +106,13 @@ async function solve(start,t){
   }
   return null;
 }
-async function review(i){
-  const g=S,r=g.log[i];
-  g.rev={i,step:0};draw();
-  if(r.path===undefined&&!r.busy){
-    r.busy=true;
-    r.path=await solve(r.bots,T[r.target]);
-    if(S===g&&g.rev&&g.log[g.rev.i]===r)draw();
-  }
+// 成否が確定したら、次のラウンドの前に最短手順を見せる
+async function endRound(result){
+  clearInterval(S.timer);
+  const g=S,a=g.ans={target:g.target,bots:g.base,result,step:0};
+  g.phase='answer';draw();
+  a.path=await solve(a.bots,T[a.target]);
+  if(S===g&&g.ans===a)draw();
 }
 // 移動 [ロボット,x,y] を順に適用した各局面
 const replay=(bots,path)=>path.reduce((a,[i,x,y])=>{const b=copy(a.at(-1));b[i]=[x,y];return a.concat([b])},[bots]);
@@ -123,7 +120,7 @@ const arrow=(a,b)=>b[0]>a[0]?'→':b[0]<a[0]?'←':b[1]>a[1]?'↓':'↑';
 function move(i,to){
   S.hist.push(copy(S.bots));S.bots[i]=to;
   const t=T[S.target],p=S.order[0];
-  if(i==t.color&&to[0]==t.x&&to[1]==t.y){S.score[p]++;return nextRound(`プレイヤー${p+1}が${S.hist.length}手で成功！`)}
+  if(i==t.color&&to[0]==t.x&&to[1]==t.y){S.score[p]++;return endRound(`プレイヤー${p+1}が${S.hist.length}手で成功！`)}
   if(S.hist.length>=S.said[p])return fail();
   draw();
 }
@@ -137,9 +134,9 @@ $('board').addEventListener('click',e=>{
 function draw(){
   let s='<rect width="16" height="16" fill="var(--floor)"/>';
   for(let i=1;i<16;i++)s+=`<path d="M${i} 0V16M0 ${i}H16" stroke="var(--line)" stroke-width=".04"/>`;
-  const r=S.rev&&S.log[S.rev.i];
+  const r=S.ans;
   const t=r?T[r.target]:S.phase=='over'?null:T[S.target];
-  const states=r&&replay(r.bots,r.path||[]),bots=r?states[S.rev.step]:S.bots;
+  const states=r&&replay(r.bots,r.path||[]),bots=r?states[r.step]:S.bots;
   const text=(x,y,c,size,v)=>`<text x="${x}" y="${y}" fill="${c}" font-size="${size}" text-anchor="middle" dominant-baseline="central">${v}</text>`;
   for(const u of T){
     if(u===t)s+=`<rect x="${u.x}" y="${u.y}" width="1" height="1" fill="${COL[u.color]}"/>`;
@@ -151,7 +148,7 @@ function draw(){
   s+=`<path d="${w}" fill="none" stroke="var(--ink)" stroke-width=".17" stroke-linecap="round"/>`;
   if(S.phase=='show'&&S.sel!=null)for(const[x,y]of moves(S.sel))s+=`<rect x="${x+.1}" y="${y+.1}" width=".8" height=".8" fill="${COL[S.sel]}" opacity=".4"/>`;
   if(r&&r.path)r.path.forEach(([i,x,y],k)=>{
-    const[a,b]=states[k][i],done=k<S.rev.step;
+    const[a,b]=states[k][i],done=k<r.step;
     s+=`<path d="M${a+.5} ${b+.5}L${x+.5} ${y+.5}" stroke="${COL[i]}" stroke-width=".14" stroke-linecap="round" opacity="${done?.25:.85}"/>`+`<circle cx="${(a+x)/2+.5}" cy="${(b+y)/2+.5}" r=".27" fill="var(--floor)" stroke="${COL[i]}" stroke-width=".07"/>`+text((a+x)/2+.5,(b+y)/2+.5,'var(--ink)',.34,k+1);
   });
   bots.forEach(([x,y],i)=>{
@@ -165,20 +162,20 @@ function panel(p){
   const el=$('p'+p),me=`<strong>プレイヤー${p+1}</strong> 獲得 ${S.score[p]}枚`;
   const btn=(a,label,off)=>`<button data-a="${a}" ${off?'disabled':''}>${label}</button>`;
   let info='',row='';
-  if(S.rev){
-    const{i,step}=S.rev,r=S.log[i],t=T[r.target];
+  if(S.phase=='answer'){
+    const r=S.ans,t=T[r.target],step=r.step;
     let route='最短手順を探しています…';
     if(r.path===null)route='手順が長く、見つけられませんでした';
     else if(r.path){
       const states=replay(r.bots,r.path);
-      route=`最短${r.path.length}手：`+r.path.map(([j,x,y],k)=>{const v=`<span style="color:${COL[j]};white-space:nowrap${k==step-1?';text-decoration:underline':''}">${k+1}.${CN[j]}${arrow(states[k][j],[x,y])}</span>`;return v}).join(' ');
+      route=`最短${r.path.length}手：`+r.path.map(([j,x,y],k)=>`<span style="color:${COL[j]};white-space:nowrap${k==step-1?';text-decoration:underline':''}">${k+1}.${CN[j]}${arrow(states[k][j],[x,y])}</span>`).join(' ');
     }
-    el.innerHTML=`<div class="msg">問${i+1}/${S.log.length}：<b style="color:${COL[t.color]}">${CN[t.color]}のロボットを${SH[t.shape]}へ</b>（${r.result}）<br>${route}</div><div class="row">`+btn('prevq','前の問',i==0)+btn('nextq','次の問',i==S.log.length-1)+btn('back','◀',!step)+btn('fwd','▶',!r.path||step==r.path.length)+btn('close','閉じる')+'</div>';
+    el.innerHTML=`<div class="msg">${me}　<b style="color:${COL[t.color]}">${CN[t.color]}→${SH[t.shape]}</b><br>${r.result}<br>${route}</div><div class="row">`+btn('back','◀',!step)+btn('fwd','▶',!r.path||step==r.path.length)+btn('next',S.score.some(n=>n>=8)?'結果を見る':'次の問題へ')+'</div>';
     return;
   }
   if(S.phase=='over'){
     info=S.winner==null?'引き分け':S.winner==p?'あなたの勝ち！':'相手の勝ち';
-    row=btn('review','正解を見る')+btn('new','もう一度遊ぶ');
+    row=btn('new','もう一度遊ぶ');
   }else{
     const t=T[S.target];
     const goal=`目標：<b style="color:${COL[t.color]}">${CN[t.color]}のロボットを${SH[t.shape]}へ</b>`;
@@ -199,12 +196,9 @@ function panel(p){
   if(!a)return;
   e.preventDefault();
   if(a=='new')return newGame();
-  if(a=='review')return review(0);
-  if(a=='prevq')return review(S.rev.i-1);
-  if(a=='nextq')return review(S.rev.i+1);
-  if(a=='back')S.rev.step--;
-  if(a=='fwd')S.rev.step++;
-  if(a=='close')S.rev=null;
+  if(a=='next')return nextRound('');
+  if(a=='back')S.ans.step--;
+  if(a=='fwd')S.ans.step++;
   if(a=='dec')S.bid[p]--;
   if(a=='inc')S.bid[p]++;
   if(a=='say')return declare(p);
