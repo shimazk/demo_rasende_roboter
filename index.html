@@ -20,11 +20,13 @@ button{font:inherit;font-size:17px;min-width:52px;min-height:46px;padding:0 14px
 button:disabled{opacity:.3}
 b.n{font-size:28px;min-width:48px}
 svg{width:min(100vw,calc(100vh - 340px));min-width:300px;aspect-ratio:1;flex:none}
+@keyframes drain{to{stroke-dashoffset:100}}
+.gauge{fill:none;stroke-width:.3;stroke-dasharray:100 100;animation:drain 60s linear forwards}
 </style>
 </head>
 <body>
 <div class="panel top" id="p1"></div>
-<svg id="board" viewBox="-.1 -.1 16.2 16.2" aria-label="盤面"></svg>
+<svg id="board" viewBox="-.7 -.7 17.4 17.4" aria-label="盤面"></svg>
 <div class="panel" id="p0"></div>
 <script>
 const COL=['#007f86','#e06a00','#7a48c4','#d23c7c'],CN=['青緑','橙','紫','桃'],SH=['▲','●','■','★'];
@@ -111,6 +113,7 @@ function draw(){
   S.bots.forEach(([x,y],i)=>{
     s+=`<circle cx="${x+.5}" cy="${y+.5}" r=".4" fill="${COL[i]}" stroke="${S.sel==i?'var(--ink)':'#fff'}" stroke-width="${S.sel==i?.16:.07}"/>`+text(x+.5,y+.5,'#fff',.38,CN[i][0]);
   });
+  if(S.phase=='bid'&&S.left!=null)s=`<rect x="-.4" y="-.4" width="16.8" height="16.8" rx=".2" fill="none" stroke="var(--line)" stroke-width=".3"/><rect class="gauge" x="-.4" y="-.4" width="16.8" height="16.8" rx=".2" pathLength="100" stroke="${S.left<=10?'#d23c3c':'#007f86'}" style="animation-delay:${S.left-60}s"/>`+s;
   $('board').innerHTML=s;
   [0,1].forEach(panel);
 }
